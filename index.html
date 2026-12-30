@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>다음 화 작업실</title>
+<meta name="claude:search" content="설정, 캐릭터, 이전 화를 넣어두면 AI가 소설·시나리오의 다음 화를 이어 쓰거나 캐릭터와 대화를 이어가는 집필 도구. 원고 파일 가져오기, 화별 요약, 전개 제안, 부분 고치기, 텍스트 저장을 지원한다. 원고지를 닮은 흰 종이와 붉은 상단 띠. 웹소설 집필기, AI 소설 이어쓰기, 캐릭터 챗봇.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 원고지: 흰 종이, 붉은 괘선, 진한 글씨 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a0f12);--soft:light-dark(#fdf0f2,#28161a);--ink:light-dark(#23151a,#f4e6e8);--dim:light-dark(#75585f,#c3a2a9);--line:light-dark(#efc6cd,#53303a);--red:light-dark(#b81f3b,#ff8699);--bar:light-dark(#b01c37,#7a1428);--on:light-dark(#fff,#1a0f12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;display:flex;flex-direction:column;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;white-space:nowrap;flex:none}
+button:hover{background:var(--soft)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--red);border-color:var(--red);color:var(--on);font-weight:700}
+button.main:hover{filter:brightness(1.08)}
+button.txt{border:0;background:none;color:var(--red);padding:0 8px;text-decoration:underline;text-underline-offset:3px}
+input:not([type=checkbox]):not([type=file]),select,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+textarea{resize:vertical;line-height:1.65;display:block}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);flex:none}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+h1,h2,h3,p{margin:0}h2{font-size:24px;line-height:1.25}h3{font-size:17px}
+label{display:block;font-weight:500}label>small,.dim{color:var(--dim);font-weight:400;font-size:14px}
+label>small{display:block;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--bar);color:#fff;padding:10px max(16px,2vw) 0;flex:none}
+header .row{justify-content:space-between;flex-wrap:nowrap}header .row .row{flex:none}
+#workSel{max-width:420px;border:0;background:transparent;color:#fff;font:700 20px "Gowun Batang",serif;padding-left:0}
+#workSel option{color:#23151a;background:#fff;font:16px sans-serif}
+header button{background:transparent;border-color:#ffffff66;color:#fff}header button:hover{background:#ffffff22}
+header :focus-visible{outline-color:#fff}
+nav{display:flex;gap:4px;margin-top:6px}
+nav button{border:0;border-radius:6px 6px 0 0;padding:0 14px}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);font-weight:700}
+#saved{font-size:14px;color:#ffe3e7;white-space:nowrap}
+@media(max-width:560px){header nav button{flex:1;padding:0 4px}#newWork{padding:0 10px}#saved{display:none}}
+</style>
+<header id="top" hidden>
+  <div class="row"><select id="workSel" aria-label="작품 고르기"></select>
+    <div class="row"><span id="saved" role="status"></span><button id="newWork">새 작품</button></div></div>
+  <nav role="tablist">
+    <button role="tab" data-tab="write">집필</button><button role="tab" data-tab="bible">설정</button><button role="tab" data-tab="eps">이전 화</button><button role="tab" data-tab="ai">연결</button>
+  </nav>
+</header>
+
+<style>
+#empty{flex:1;overflow:auto;display:grid;align-content:center;gap:28px;padding:32px max(16px,6vw);justify-items:start}
+#sheet{display:grid;grid-template-columns:repeat(12,1fr);width:min(100%,860px);border:2px solid var(--red)}
+#sheet i{aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--line);font:700 clamp(17px,4.6vw,44px)/1 "Gowun Batang",serif}
+#sheet i.next{background:var(--red);color:var(--on)}
+#empty p{max-width:56ch;font-size:17px}
+</style>
+<section id="empty">
+  <h1 id="sheet" aria-label="설정과 이전 화를 읽고 다음 화를 이어 씁니다"></h1>
+  <p id="emptyMsg">원고를 불러오는 중이에요.</p>
+  <div class="row" id="emptyBtns" hidden><button class="main" id="firstWork">새 작품 만들기</button><button id="sample">예시 작품으로 둘러보기</button><button id="restore0">백업 불러오기</button></div>
+</section>
+
+<style>
+main{flex:1;min-height:0;display:none}main.on{display:block}
+.view{height:100%;overflow:auto;padding:28px max(16px,3vw) 64px}.view>*{max-width:980px;margin-inline:auto}
+#write{height:100%;display:grid;grid-template-columns:230px minmax(0,1fr);max-width:none}
+#rail{background:var(--soft);overflow:auto;padding:12px 8px}
+#rail button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;white-space:normal;line-height:1.35}
+#rail button[aria-current=true]{background:var(--red);color:var(--on)}
+#rail button small{display:block;font-size:13px;opacity:.85}
+#desk{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;height:100%}
+#epHead{display:flex;gap:8px;align-items:center;padding:10px max(16px,3vw) 4px}
+#epHead input{border-color:transparent;font:700 20px "Gowun Batang",serif;padding-inline:6px}
+#epHead input:hover,#epHead input:focus{border-color:var(--line)}
+#epNo{width:72px!important;flex:none;text-align:right}
+#epPick{display:none}
+#body{height:100%;min-height:0;border:0;border-radius:0;resize:none;padding:0 max(22px,calc(50% - 360px)) 40px;font:18px/36px "Gowun Batang",serif;word-break:keep-all;background:repeating-linear-gradient(transparent 0 35px,var(--line) 35px 36px) local;outline-offset:-3px}
+#log{overflow:auto;padding:12px max(16px,calc(50% - 380px)) 28px;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:88%;align-self:flex-start}.msg.me{align-self:flex-end}
+.msg>div{white-space:pre-wrap;padding:12px 16px;background:var(--soft);border-radius:4px 16px 16px 16px;font:17px/1.75 "Gowun Batang",serif}
+.msg.me>div{background:var(--red);color:var(--on);border-radius:16px 4px 16px 16px}
+.msg em{opacity:.75}.msg b{font-size:14px;display:block;margin-bottom:3px}.msg.me b{text-align:right}
+.msg nav{margin:0}.msg nav button{min-height:36px;font-size:14px;padding:0 8px;color:var(--dim)}.msg.me nav{justify-content:flex-end}
+#dock{border-top:2px solid var(--red);padding:10px max(16px,3vw) 14px;display:grid;gap:8px;background:var(--bg)}
+#cells{display:flex;gap:2px;height:12px}#cells i{flex:1;border:1px solid var(--line)}
+#cells i.a,.k.a::before{background:var(--red)}#cells i.b,.k.b::before{background:light-dark(#e8788a,#c04a60)}#cells i.c,.k.c::before{background:light-dark(#23151a,#f4e6e8)}#cells i.d,.k.d::before{background:light-dark(#a58a90,#8b6a72)}
+.k::before{content:"";display:inline-block;width:10px;height:10px;margin-right:5px}
+#meter{font-size:14px;gap:2px 14px}#meter button{min-height:32px;font-size:14px;padding:0}
+#dir{min-height:62px;max-height:30vh}
+#len{width:auto}
+#ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:30vh;overflow:auto}
+#ideas button{white-space:normal;text-align:left;padding:10px 12px;line-height:1.45;font-size:15px}
+#ideas b{display:block;color:var(--red)}
+@media(max-width:900px){#write{grid-template-columns:minmax(0,1fr)}#rail{display:none}#epPick{display:block;width:auto!important;max-width:120px;flex:none}}
+@media(max-width:560px){#epHead{flex-wrap:wrap}#epPick{flex:1;max-width:none}#epTitle{order:5;flex:1 0 calc(100% - 64px)}#epNo{order:4}#ideas{grid-template-columns:minmax(0,1fr)}#dock{padding-top:8px;gap:6px}#body{font-size:17px}#epNo{width:56px!important}#dock button:not(.txt){padding:0 11px;font-size:15px}}
+@media(max-height:560px){#dir{min-height:44px;height:44px}}
+</style>
+<main id="v-write"><div id="write">
+  <div id="rail" aria-label="화 목록"></div>
+  <div id="desk">
+    <div id="epHead"><select id="epPick" aria-label="화 고르기"></select><input id="epNo" type="number" aria-label="몇 화" placeholder="화"><input id="epTitle" aria-label="화 제목" placeholder="제목"><button id="undo" title="AI가 고치기 전으로">되돌리기</button><button id="copy">복사</button></div>
+    <textarea id="body" aria-label="원고" spellcheck="false" placeholder="여기에 직접 써도 되고, 아래에서 AI에게 맡겨도 돼요."></textarea>
+    <div id="log" hidden></div>
+    <div id="dock">
+      <div><div id="cells" aria-hidden="true"></div><div class="row" id="meter"></div></div>
+      <div id="ideas" hidden></div>
+      <textarea id="dir" rows="2" aria-label="지시"></textarea>
+      <div class="row" id="acts"></div>
+    </div>
+  </div>
+</div></main>
+
+<style>
+.stackv{display:grid;gap:22px}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 20px}
+#modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--red);border-radius:6px;overflow:hidden}
+#modes button{border:0;border-radius:0}#modes button[aria-pressed=true]{background:var(--red);color:var(--on);font-weight:700}
+.band{background:var(--soft);padding:20px;border-radius:8px}
+.char{border-top:2px solid var(--red);padding-top:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px}
+.char textarea,.char .wide{grid-column:1/-1}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main id="v-bible"><div class="view"><div class="stackv">
+  <h2>작품 설정</h2>
+  <div class="two"><label>작품 이름<input id="f-title"></label><label>장르·분위기<input id="f-genre" placeholder="예: 현대 판타지, 잔잔한 미스터리"></label></div>
+  <div><div id="modes" role="group" aria-label="작업 종류"></div><p class="dim" id="modeNote" style="margin-top:6px"></p></div>
+  <div id="chatSet" class="band stackv" hidden>
+    <div class="two"><label>AI가 맡을 역할<select id="f-as"></select></label><label>내 이름<input id="f-meName" placeholder="예: 서윤"></label></div>
+    <label>내 캐릭터<small>대화 상대가 알고 있을 내 정보예요.</small><textarea id="f-me" rows="3"></textarea></label>
+    <label>첫 장면·첫 대사<small>비워두면 AI가 먼저 장면을 열거나, 내가 먼저 말할 수 있어요.</small><textarea id="f-first" rows="3"></textarea></label>
+  </div>
+  <label>세계관·설정<small>정리되지 않은 메모를 통째로 붙여넣어도 괜찮아요.</small><textarea id="f-world" rows="9"></textarea></label>
+  <label>앞으로의 전개<small>결말, 복선, 예정된 사건. AI가 방향만 참고하고 한 번에 다 풀지 않아요.</small><textarea id="f-plot" rows="5"></textarea></label>
+  <label>문체와 규칙<small>비워두면 이전 화의 문체를 그대로 따라가요.</small><textarea id="f-style" rows="4" placeholder="예: 1인칭 과거형. 문장은 짧게. 대화는 큰따옴표. 욕설 금지."></textarea></label>
+  <div class="row" style="justify-content:space-between;margin-top:14px"><h2>캐릭터</h2><div class="row"><button id="findChars">이전 화에서 찾아 채우기</button><button class="main" id="addChar">캐릭터 추가</button></div></div>
+  <div id="chars" class="stackv"></div>
+  <div class="row" style="margin-top:20px"><button id="saveTxt">원고 텍스트로 저장</button><button id="backup">작품 백업</button><button id="restore">백업 불러오기</button><button class="txt" id="delWork">작품 삭제</button></div>
+</div></div></main>
+
+<style>
+#drop{border:2px dashed var(--red);border-radius:8px;padding:18px;display:grid;gap:12px}#drop.over{background:var(--soft)}
+#drop label.chk{display:flex;gap:8px;align-items:center;min-height:44px}
+.ep{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) 160px auto;gap:6px 12px;align-items:center}
+.ep details{grid-column:1/-1}.ep summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:32px}
+.ep .nm{border:0;text-align:left;background:none;padding:0;white-space:normal;font-weight:700;line-height:1.35}
+.ep .nm small{display:block;font-weight:400;color:var(--dim);font-size:14px}
+.ep .mv button{min-width:44px;padding:0 8px}
+@media(max-width:640px){.ep{grid-template-columns:minmax(0,1fr) auto}.ep .nm{grid-column:1/-1}}
+</style>
+<main id="v-eps"><div class="view"><div class="stackv">
+  <h2>이전 화 가져오기</h2>
+  <div id="drop">
+    <div class="row"><button class="main" id="pick">파일 고르기</button><span class="dim">txt, md, docx. 여러 개를 한 번에 끌어다 놓아도 돼요.</span></div>
+    <input type="file" id="files" multiple accept=".txt,.md,.docx,text/plain" hidden>
+    <textarea id="paste" rows="5" aria-label="원고 붙여넣기" placeholder="또는 여기에 원고나 이전 대화 기록을 붙여넣으세요."></textarea>
+    <div class="row" style="justify-content:space-between"><label class="chk"><input type="checkbox" id="split" checked>‘1화’, ‘제2장’ 같은 제목에서 화를 나누기</label><button id="addPaste">붙여넣은 글 추가</button></div>
+  </div>
+  <div class="row" style="justify-content:space-between;margin-top:10px"><h2 id="epsTitle">화 목록</h2><button id="sumAll">요약 만들기</button></div>
+  <div class="row"><label class="row" style="flex-wrap:nowrap"><span style="flex:none">최근</span><input id="f-recent" type="number" min="1" max="50" style="width:76px"><span>화는 전문으로, 그 앞은 요약으로 읽기</span></label></div>
+  <p class="dim">요약이 없는 화는 전문을 읽어요. 화가 쌓이면 요약을 만들어 두는 편이 비용이 덜 들고 흐름도 잘 지켜져요.</p>
+  <div id="epList"></div>
+</div></div></main>
+
+<main id="v-ai"><div class="view"><div class="stackv">
+  <h2>AI 연결</h2>
+  <div id="hostBox" class="stackv" hidden>
+    <div class="band stackv"><h3>내 Claude 계정으로 연결돼 있어요</h3><p>API 키가 필요 없어요. 처음 쓸 때 Claude 사용을 허용할지 물어보고, 내 Claude 사용량에서 차감돼요. 한 번에 읽을 수 있는 자료는 약 8만 자예요.</p>
+      <label>글쓰기 모델<select id="tier"><option value="default">기본</option><option value="complex">가장 뛰어난 모델 (느리고 사용량이 커요)</option></select></label></div>
+    <p class="dim">이 페이지에서는 보안 정책 때문에 외부 API를 부를 수 없어요. 내 API 키로 쓰려면 함께 받은 HTML 파일을 브라우저로 여세요. ‘작품 백업’ 파일로 원고를 옮길 수 있어요.</p>
+  </div>
+  <div id="apiBox" class="stackv" hidden>
+    <div class="two"><label>서비스<select id="prov"></select></label><label>모델<input id="model" list="models" autocomplete="off"><datalist id="models"></datalist></label></div>
+    <label>API 키 <a id="keyLink" target="_blank" rel="noopener" style="color:var(--red)">키 발급 페이지</a><input id="apiKey" type="password" autocomplete="off" spellcheck="false" style="margin-top:6px"></label>
+    <label class="row" style="min-height:44px"><input type="checkbox" id="keep">이 브라우저에 키 저장 <span class="dim">끄면 창을 닫을 때 지워져요.</span></label>
+    <label id="baseBox">API 주소<input id="base"></label>
+    <div class="row"><button class="main" id="test">연결 확인하고 모델 불러오기</button><span id="testMsg" role="status"></span></div>
+    <div class="two"><label>한 번에 쓸 최대 토큰<small>생각하는 분량도 포함돼요. 모델 한도보다 크면 줄이세요.</small><input id="max" type="number" min="1000" step="1000"></label><label>한 번에 읽을 최대 글자 수<small>넘으면 오래된 화부터 요약으로 바꾸거나 빼요.</small><input id="budget" type="number" min="10000" step="10000"></label></div>
+    <p class="dim">키는 이 브라우저에서 고른 서비스로만 전송되고 백업 파일에는 들어가지 않아요. 키를 넣은 화면을 다른 사람과 공유하지 마세요.</p>
+  </div>
+</div></div></main>
+
+<style>
+dialog{width:min(560px,calc(100vw - 32px));max-height:86vh;border:0;border-top:6px solid var(--red);border-radius:8px;background:var(--bg);color:var(--ink);padding:22px}
+dialog::backdrop{background:#23151a99}dialog form{display:grid;gap:16px}dialog .row{justify-content:flex-end}
+dialog.big{width:min(900px,calc(100vw - 32px))}dialog pre{white-space:pre-wrap;font:15px/1.7 inherit;font-family:inherit;margin:0;max-height:58vh;overflow:auto;background:var(--soft);padding:16px}
+#toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:6px;z-index:9}
+</style>
+<dialog id="dlg"><form method="dialog"></form></dialog>
+<div id="toast" role="alert" hidden></div>
+<input type="file" id="restoreFile" accept=".json,application/json" hidden>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const n=x=>Math.round(x).toLocaleString('ko-KR'),uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const hosted=!!(window.claude&&claude.use);
+const ls={get(k,d,s=localStorageSafe()){try{return JSON.parse(s.getItem(k))??d}catch{return d}},set(k,v,s=localStorageSafe()){try{s.setItem(k,JSON.stringify(v))}catch{}},del(k,s=localStorageSafe()){try{s.removeItem(k)}catch{}}};
+function localStorageSafe(){try{return localStorage}catch{return null}}
+function sessionSafe(){try{return sessionStorage}catch{return null}}
+
+/* ---------- 화면 도구 ---------- */
+let toastT;
+function toast(m,ms=5000){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms)}
+function dialog(nodes,buttons,big){return new Promise(done=>{const d=$('#dlg'),f=d.firstElementChild;d.className=big?'big':'';
+  f.replaceChildren(...nodes,el('div',{className:'row'},...buttons.map(([label,val,main])=>el('button',{type:'button',textContent:label,className:main?'main':'',onclick(){d.returnValue=val;d.close(val)}}))));
+  f.onsubmit=e=>{e.preventDefault();const m=buttons.find(b=>b[2]);if(m){d.close(m[1])}};
+  d.returnValue='';d.onclose=()=>done(d.returnValue);d.showModal()})}
+const ask=(q,ok)=>dialog([el('h3',{textContent:q})],[['취소',''],[ok,'ok',1]]).then(v=>v==='ok');
+async function saveFile(name,data,type){name=name.replace(/[\\/:*?"<>|]/g,' ').trim()||'원고.txt';const blob=new Blob([data],{type});
+  if(hosted){const d=await claude.use('downloads');if(!d)return toast('이 화면에서는 파일을 저장할 수 없어요.');try{await d.save({filename:name,data:blob})}catch{toast('파일을 저장하지 않았어요.')}return}
+  const a=el('a',{href:URL.createObjectURL(blob),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+
+/* ---------- 저장 ---------- */
+const docs=new Map(),dirty=new Map();let store=null,saveT,chain=Promise.resolve();
+async function openStore(){
+  if(hosted){
+    const got=await Promise.race([Promise.all([claude.use('db'),claude.use('user')]),new Promise(r=>setTimeout(()=>r([]),12000))]);
+    const [db,user]=got,id=db&&user&&await user.id();
+    if(!id)throw Error('no db');
+    const root='data/users/'+id;
+    return{all:async()=>(await db.collection(root).get()).docs.map(d=>JSON.parse(JSON.stringify(d.data()))),put:d=>db.doc(root+'/'+d.id).set(d),del:i=>db.doc(root+'/'+i).delete()}}
+  const db=await new Promise((ok,no)=>{const r=indexedDB.open('next-episode',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+  const tx=(m,f)=>new Promise((ok,no)=>{const r=f(db.transaction('docs',m).objectStore('docs'));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+  return{all:()=>tx('readonly',s=>s.getAll()),put:d=>tx('readwrite',s=>s.put(d)),del:i=>tx('readwrite',s=>s.delete(i))}}
+function save(d){docs.set(d.id,d);dirty.set(d.id,1);$('#saved').textContent='저장 중';clearTimeout(saveT);saveT=setTimeout(flush,700)}
+function flush(){clearTimeout(saveT);chain=chain.then(async()=>{if(!store)return;for(const id of[...dirty.keys()]){dirty.delete(id);try{const d=docs.get(id);d?await store.put(JSON.parse(JSON.stringify(d))):await store.del(id)}catch(e){dirty.set(id,1);$('#saved').textContent='저장 실패';toast('저장하지 못했어요. 설정 탭의 ‘작품 백업’으로 원고를 지켜두세요.',9000);return}}
+  $('#saved').textContent='저장됨'});return chain}
+function drop(id){docs.delete(id);dirty.set(id,1);clearTimeout(saveT);saveT=setTimeout(flush,200)}
+addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>document.hidden&&flush());
+
+/* ---------- 상태 ---------- */
+let W=null,E=null,tab='write',busy=null;const undoMap=new Map();
+const works=()=>[...docs.values()].filter(d=>d.t==='w').sort((a,b)=>b.at-a.at);
+const eps=(w=W)=>[...docs.values()].filter(d=>d.t==='e'&&d.wid===w.id).sort((a,b)=>a.ord-b.ord);
+const label=e=>[e.no!=null&&e.no!==''?e.no+'화':'',e.title].filter(Boolean).join(' ')||'제목 없음';
+const me=()=>W.meName||'나';
+const asName=()=>W.as&&W.chars.find(c=>c.id===W.as)?.name||'상대';
+const epText=e=>e.kind==='chat'?e.msgs.map(m=>(m.r==='me'?me():asName())+': '+m.c).join('\n\n'):e.body;
+const newWork=(title,mode)=>({id:uid('w'),t:'w',at:Date.now(),title,mode,genre:'',world:'',plot:'',style:'',chars:[],recent:3,as:'',meName:'',me:'',first:'',dir:'',len:3000});
+function newEp(o={}){const l=eps(),last=l.at(-1),nos=l.map(e=>+e.no||0);const e={id:uid('e'),t:'e',wid:W.id,ord:last?last.ord+1:1,no:l.length?Math.max(...nos)+1:1,title:'',kind:W.mode==='chat'?'chat':'text',body:'',msgs:[],sum:'',use:'auto',...o};save(e);return e}
+
+/* ---------- 프롬프트 ---------- */
+const MODES={novel:['소설','장면과 대화를 이전 화의 문체 그대로 이어 써요.'],script:['시나리오','장면 번호, 지문, 대사 형식으로 이어 써요.'],chat:['챗봇','설정한 캐릭터와 주고받으며 이야기를 이어가요. 이전 대화 기록도 읽어요.']};
+const COMMON=`- [문체와 규칙]이 있으면 그것을 가장 먼저 따르고, 없으면 이전 화의 문체, 문장 길이, 시점, 시제, 문단 나누기, 대화문 표기를 그대로 따른다.
+- 캐릭터마다 말투, 호칭, 관계, 알고 있는 정보를 지킨다. 아직 모르는 사실을 아는 것처럼 쓰지 않는다.
+- 설정과 이미 일어난 일에 어긋나지 않게 쓴다. 자료에 없는 중요한 설정을 새로 만들 때는 기존 내용과 모순되지 않게 한다.
+- [앞으로의 전개]는 방향을 잡는 참고 자료다. 지시가 없으면 한 번에 모두 진행하거나 미리 밝히지 않는다.
+- 상투적인 비유나 교훈으로 장면을 닫지 말고, 구체적인 행동과 감각, 대사로 보여준다.
+- 자료와 같은 언어로 쓴다.`;
+const ROLE={
+novel:`당신은 연재 소설을 이어 쓰는 작가다. 아래 작품 자료를 모두 읽고 원래 작가가 쓴 것처럼 이어 쓴다.
+${COMMON}
+- 앞 내용을 요약하거나 되풀이하지 않는다.
+- 해설, 인사, 작가의 말 없이 요청받은 글만 출력한다.`,
+script:`당신은 드라마·영화 시나리오를 이어 쓰는 작가다. 아래 작품 자료를 모두 읽고 원래 작가가 쓴 것처럼 이어 쓴다.
+${COMMON}
+- 이전 화의 표기 형식을 따른다. 이전 화가 없으면 "S#1. 장소 / 시간" 장면 제목, 현재형 지문, "이름  대사" 형식을 쓴다.
+- 화면에 보이고 들리는 것만 지문에 쓴다. 속마음은 행동과 대사로 드러낸다.
+- 앞 내용을 요약하거나 되풀이하지 않는다. 해설 없이 요청받은 글만 출력한다.`,
+chat:`당신은 아래 작품의 캐릭터를 맡아 사용자와 이야기를 주고받는다.
+${COMMON}
+- 맡은 역할로만 말하고 행동한다. 사용자 캐릭터의 대사, 행동, 감정을 대신 정하지 않는다.
+- 행동과 상황 묘사는 *별표* 사이에, 대사는 그대로 쓴다. 이전 대화 기록에 다른 표기가 있으면 그 표기를 따른다.
+- 사용자의 말에 반응하고, 상황을 한 걸음 움직인 뒤 사용자가 답할 여지를 남긴다.
+- 이름표나 해설 없이 답변 내용만 출력한다.`};
+const sec=(h,t)=>t&&t.trim()?`\n\n[${h}]\n${t.trim()}`:'';
+const conf=ls.get('ne-conf',{prov:'claude',max:32000,budget:200000,tier:'default',p:{}});conf.p??={};
+const limit=()=>hosted?80000:(+conf.budget||200000);
+function charText(){return W.chars.filter(c=>c.name||c.desc).map(c=>`■ ${c.name||'이름 없음'}${c.role?` (${c.role})`:''}${c.desc?'\n'+c.desc:''}${c.voice?'\n말투와 예시 대사: '+c.voice:''}`).join('\n\n')}
+function gather(before,extra=0){ // before: 이 화 앞에 있는 화들
+  const base=sec('작품',W.title+(W.genre?'\n장르: '+W.genre:''))+sec('세계관과 설정',W.world)+sec('문체와 규칙',W.style)+sec('앞으로의 전개',W.plot);
+  const ch=sec('캐릭터',charText())+(W.mode==='chat'?sec('당신이 맡은 역할',W.as?asName():'사용자 캐릭터를 뺀 모든 등장인물과 상황 묘사')+sec('사용자 캐릭터',me()+(W.me?'\n'+W.me:'')):'');
+  const N=+W.recent||3,L=before.map((e,i)=>{const full=epText(e).trim();let how=e.use;if(how==='auto')how=i>=before.length-N||!e.sum?'full':'sum';if(how==='sum'&&!e.sum)how='full';if(!full&&!e.sum)how='skip';return{e,how,full,cut:false}});
+  const size=x=>x.how==='full'?x.full.length+20:x.how==='sum'?x.e.sum.length+20:0;
+  const room=limit()-ROLE[W.mode].length-base.length-ch.length-extra-2500;let sum=L.reduce((a,x)=>a+size(x),0);
+  for(const x of L){if(sum<=room)break;if(x.how==='full'&&x.e.sum&&x!==L.at(-1)){sum-=size(x);x.how='sum';sum+=size(x);x.cut=true}}
+  for(const x of L){if(sum<=room||x===L.at(-1))break;sum-=size(x);if(x.how!=='skip')x.cut=true;x.how='skip'}
+  const last=L.at(-1);if(last&&sum>room&&last.how==='full'){last.full='(앞부분 생략)\n'+last.full.slice(-Math.max(2000,room));last.cut=true}
+  const past=L.filter(x=>x.how!=='skip').map(x=>`<${label(x.e)}${x.how==='sum'?' 요약':''}>\n${x.how==='sum'?x.e.sum:x.full}`).join('\n\n');
+  return{system:ROLE[W.mode]+base+ch+sec('이전 화',past),base:base.length,ch:ch.length,L,full:L.filter(x=>x.how==='full'),sums:L.filter(x=>x.how==='sum'),cut:L.filter(x=>x.cut).length}}
+
+/* ---------- AI 호출 ---------- */
+const PROV={claude:{name:'Claude (Anthropic)',base:'https://api.anthropic.com/v1',model:'claude-sonnet-5-6',list:['claude-opus-5-6','claude-sonnet-5-6','claude-haiku-5-5','claude-fable-5-2'],link:'https://platform.claude.com/settings/keys'},
+openai:{name:'OpenAI',base:'https://api.openai.com/v1',model:'gpt-6.2-sol',list:['gpt-6.2-astra','gpt-6.2-sol'],link:'https://platform.openai.com/api-keys'},
+gemini:{name:'Gemini (Google)',base:'https://generativelanguage.googleapis.com/v1beta',model:'gemini-3.8-flash',list:['gemini-3.8-flash'],link:'https://aistudio.google.com/apikey'},
+openrouter:{name:'OpenRouter',base:'https://openrouter.ai/api/v1',model:'',list:[],link:'https://openrouter.ai/keys'},
+custom:{name:'직접 입력 (OpenAI 호환, Ollama 등)',base:'http://localhost:11434/v1',model:'',list:[],link:''}};
+const keys=Object.assign({},ls.get('ne-keys',{},sessionSafe()),ls.get('ne-keys',{}));
+const pc=()=>{const p=PROV[conf.prov]?conf.prov:'claude',c=conf.p[p]||{};return{id:p,...PROV[p],model:c.model||PROV[p].model,base:(p==='custom'&&c.base||PROV[p].base).replace(/\/+$/,''),key:keys[p]||''}};
+const heads=c=>({'content-type':'application/json',...(c.id==='claude'?{'x-api-key':c.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:c.id==='gemini'?{'x-goog-api-key':c.key}:c.key?{authorization:'Bearer '+c.key}:{})});
+class Err extends Error{}
+async function http(url,o){let r;try{r=await fetch(url,o)}catch(e){if(e.name==='AbortError')throw e;throw new Err('서비스에 연결하지 못했어요. 인터넷과 API 주소를 확인하세요. 로컬 서버라면 브라우저 접속(CORS)을 허용해야 해요.')}
+  if(!r.ok){let m='';try{const j=await r.json();m=(Array.isArray(j)?j[0]:j)?.error?.message||''}catch{}
+    const h={401:'API 키가 맞지 않아요.',403:'이 키로는 쓸 수 없어요.',404:'모델 이름이나 API 주소를 찾지 못했어요.',413:'보내는 자료가 너무 길어요.',429:'사용 한도에 걸렸어요. 잔액과 한도를 확인하고 잠시 뒤 다시 시도하세요.',529:'서비스가 붐벼요. 잠시 뒤 다시 시도하세요.'}[r.status]||(r.status>=500?'서비스에 문제가 생겼어요. 잠시 뒤 다시 시도하세요.':'요청을 처리하지 못했어요.');throw new Err(h+(m?' ('+m.slice(0,220)+')':''))}
+  return r}
+async function* sse(r){const rd=r.body.getReader(),td=new TextDecoder();let b='';for(;;){const{done,value}=await rd.read();b+=done?'\n':td.decode(value,{stream:true});const ls=b.split('\n');b=ls.pop();for(const l of ls){if(!l.startsWith('data:'))continue;const s=l.slice(5).trim();if(!s||s==='[DONE]')continue;let j;try{j=JSON.parse(s)}catch{continue}yield j}if(done)return}}
+function tidy(ms){const o=[];for(const m of ms){if(!m.content.trim())continue;const l=o.at(-1);l&&l.role===m.role?l.content+='\n\n'+m.content:o.push({...m})}
+  if(!o.length||o[0].role!=='user')o.unshift({role:'user',content:'(이야기를 시작한다.)'});if(o.at(-1).role!=='user')o.push({role:'user',content:'(계속 이어간다.)'});return o}
+async function call(system,messages,onText,signal){ // → {text,cut}
+  messages=tidy(messages);
+  if(hosted){const s=await claude.use('sample');if(!s)throw new Err('이 화면에서는 Claude를 쓸 수 없어요. Claude에 로그인한 상태로 열어주세요.');
+    try{const r=await s([{role:'user',content:system},...messages],{cache:false,signal,modelTier:conf.tier||'default',onText:({text})=>onText?.(text)});return{text:r.text,cut:r.truncated}}
+    catch(e){if(e.code==='cancelled'){const a=new Error();a.name='AbortError';throw a}
+      const m={not_granted:'Claude 사용을 허용하지 않아서 쓰지 못했어요. 페이지를 새로 열면 다시 물어봐요.',sampling_disabled:'이 계정에서는 Claude를 쓸 수 없어요.',rate_limited:'사용 한도에 걸렸어요. 잠시 뒤 다시 시도하세요.',prompt_too_large:'읽을 자료가 너무 길어요. 이전 화를 요약하거나 설정을 줄여주세요.',refused:'Claude가 이 내용은 쓰지 않겠다고 했어요. 지시를 바꿔보세요.',session_expired:'Claude에 다시 로그인해주세요.'}[e.code]||'답을 끝까지 받지 못했어요. 다시 시도하세요.';const x=new Err(m);x.refused=e.code==='refused';throw x}}
+  const c=pc();if(!c.model||(!c.key&&c.id!=='custom')){show('ai');throw new Err(c.key||c.id==='custom'?'모델을 먼저 골라주세요.':'API 키를 먼저 넣어주세요.')}
+  const max=+conf.max||32000;let url,body;
+  if(c.id==='claude'){url=c.base+'/messages';body={model:c.model,max_tokens:max,stream:true,system:[{type:'text',text:system,cache_control:{type:'ephemeral'}}],messages}}
+  else if(c.id==='gemini'){url=`${c.base}/models/${encodeURIComponent(c.model.replace(/^models\//,''))}:streamGenerateContent?alt=sse`;body={systemInstruction:{parts:[{text:system}]},contents:messages.map(m=>({role:m.role==='user'?'user':'model',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:max}}}
+  else{url=c.base+'/chat/completions';body={model:c.model,stream:true,messages:[{role:'system',content:system},...messages],[c.id==='openai'?'max_completion_tokens':'max_tokens']:max}}
+  const r=await http(url,{method:'POST',headers:heads(c),body:JSON.stringify(body),signal});let text='',cut=false,why='';
+  for await(const j of sse(r)){
+    if(j.error)throw new Err('쓰는 도중에 서비스가 멈췄어요. ('+(j.error.message||'').slice(0,200)+')');
+    let d='';
+    if(c.id==='claude'){if(j.type==='content_block_delta'&&j.delta.type==='text_delta')d=j.delta.text;why=j.delta?.stop_reason||why}
+    else if(c.id==='gemini'){const g=j.candidates?.[0];d=(g?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');why=g?.finishReason||j.promptFeedback?.blockReason||why}
+    else{const g=j.choices?.[0];d=g?.delta?.content||'';why=g?.finish_reason||why}
+    if(d){text+=d;onText?.(text)}}
+  cut=/^(max_tokens|MAX_TOKENS|length)$/.test(why);
+  if(!text.trim())throw new Err(cut?'본문을 쓰기 전에 토큰 한도가 끝났어요. 연결 탭에서 최대 토큰을 늘려주세요.':'AI가 글을 쓰지 않았어요. 지시를 바꾸거나 다른 모델을 써보세요.'+(why?' ('+why+')':''));
+  return{text,cut}}
+async function run(name,f){if(busy)return;const ctl=new AbortController();busy={name,ctl};acts();lock();try{await f(ctl.signal)}catch(e){if(e.name!=='AbortError')toast(e instanceof Err?e.message:'문제가 생겼어요. 다시 시도하세요.',9000);if(!(e instanceof Err)&&e.name!=='AbortError')console.error(e)}finally{busy=null;acts();lock();render()}}
+const lock=()=>{$('#body').readOnly=!!busy};
+const parseJSON=t=>{const a=t.indexOf('['),b=t.lastIndexOf(']');try{const v=JSON.parse(t.slice(a,b+1));if(Array.isArray(v))return v}catch{}throw new Err('AI의 답을 정리하지 못했어요. 다시 시도하세요.')};
+const before=e=>eps().filter(x=>x.ord<e.ord);
+const mark=e=>undoMap.set(e.id,{body:e.body,title:e.title,msgs:JSON.stringify(e.msgs)});
+const note=r=>r.cut&&toast('길이 한도에서 끊겼어요. ‘이어 쓰기’를 누르면 계속 써요.',8000);
+const wish=()=>W.dir.trim()?`\n\n이번에 꼭 반영할 지시:\n${W.dir.trim()}`:'';
+const size=()=>`\n\n분량: 공백 포함 약 ${n(W.len)}자. 이 분량에 맞는 호흡으로 쓰고, 급하게 줄이거나 마무리하지 않는다.`;
+
+function paint(e){if(E!==e)return;const b=$('#body'),end=b.scrollHeight-b.scrollTop-b.clientHeight<90;b.value=e.body;if(end)b.scrollTop=b.scrollHeight;$('#epTitle').value=e.title}
+const nextEp=()=>run('쓰는 중',async signal=>{
+  let e=E,fresh=false;if(!e||e.kind!=='text'||e.body.trim()){e=newEp({kind:'text'});fresh=true}
+  E=e;W.cur=e.id;save(W);render();mark(e);const old=e.title,g=gather(before(e));
+  const put=t=>{const m=t.match(/^\s*제목\s*[:：]\s*([^\n]*)\n+/);if(m){if(!old)e.title=m[1].replace(/^["'<「『]+|["'>」』]+$/g,'').trim();e.body=t.slice(m[0].length)}else if(!/^\s*(제|제목.*)?$/.test(t))e.body=t.trimStart();paint(e)};
+  try{const r=await call(g.system,[{role:'user',content:`${g.L.length?'이전 화의 마지막 장면에 이어지는 ':''}${e.no?e.no+'화를':'다음 화를'} 쓴다.${old?` 이 화의 제목은 "${old}"이다.`:''}${wish()}${size()}\n\n첫 줄에 "제목: 이 화의 제목"을 쓰고 한 줄을 비운 뒤 본문을 쓴다. 다음 화가 궁금해지는 지점에서 끝낸다.`}],put,signal);put(r.text);e.sum='';note(r)}
+  catch(x){if(x.refused)e.body='';if(fresh&&!e.body.trim()){drop(e.id);E=eps().at(-1)||null}throw x}
+  finally{if(docs.has(e.id))save(e)}});
+const goOn=()=>run('이어 쓰는 중',async signal=>{const e=E;mark(e);const g=gather(before(e),e.body.length),was=e.body,gap=/\n\s*$/.test(was)?'':'\n\n';
+  const put=t=>{e.body=was+gap+t.trimStart();paint(e)};
+  try{const r=await call(g.system,[{role:'user',content:`지금 쓰고 있는 ${label(e)}의 원고다.\n\n<원고>\n${was}\n</원고>\n\n마지막 문장 바로 다음부터 이어 쓴다. 이미 쓴 문장을 반복하지 않고, 이어지는 글만 출력한다.${wish()}${size()}`}],put,signal);put(r.text);e.sum='';note(r)}
+  catch(x){if(x.refused)e.body=was;throw x}finally{save(e)}});
+const fix=()=>{const b=$('#body'),s=b.selectionStart,t=b.selectionEnd;if(s===t)return toast('원고에서 고칠 부분을 먼저 드래그해 선택하세요.');
+  if(!W.dir.trim())return toast('어떻게 고칠지 지시 칸에 적어주세요. 예: 대사를 더 차갑게');
+  run('고치는 중',async signal=>{const e=E;mark(e);const was=e.body,g=gather(before(e),t-s+3000);const put=x=>{e.body=was.slice(0,s)+x.trim()+was.slice(t);paint(e)};
+  try{const r=await call(g.system,[{role:'user',content:`${label(e)} 원고의 일부를 고쳐 쓴다.\n\n<앞부분>\n${was.slice(Math.max(0,s-1800),s)}\n</앞부분>\n\n<고칠 부분>\n${was.slice(s,t)}\n</고칠 부분>\n\n<뒷부분>\n${was.slice(t,t+800)}\n</뒷부분>\n\n고칠 방향: ${W.dir.trim()}\n\n앞뒤와 자연스럽게 이어지도록 [고칠 부분]을 대신할 글만 출력한다.`}],put,signal);put(r.text);if(r.cut)toast('길이 한도에서 끊겼어요. 더 짧은 부분을 골라 다시 고쳐보세요.')}catch(x){e.body=was;paint(e);throw x}finally{save(e)}})};
+let ideas=[];
+const suggest=()=>run('전개를 떠올리는 중',async signal=>{const list=E&&!epText(E).trim()?before(E):eps();const g=gather(list);
+  const r=await call(g.system,[{role:'user',content:`글은 쓰지 말고, 다음에 이어질 전개를 서로 확실히 다른 방향으로 세 가지 제안한다. 각 제안은 이미 나온 설정, 복선, 인물의 욕망에서 나와야 한다.${wish()}\n\n다음 형식의 JSON 배열만 출력한다.\n[{"title":"짧은 이름","text":"일어날 일과 인물의 선택, 끝나는 지점을 두세 문장으로"}]`}],null,signal);
+  ideas=parseJSON(r.text).slice(0,3).map(x=>({title:String(x.title||''),text:String(x.text||'')}))});
+const chatMsgs=e=>e.msgs.map(m=>({role:m.r==='me'?'user':'assistant',content:m.c}));
+const reply=(extra='')=>run('답하는 중',async signal=>{const e=E,g=gather(before(e),epText(e).length);const m={id:uid('m'),r:'ai',c:''};e.msgs.push(m);renderLog();
+  try{const h=chatMsgs(e).slice(0,-1);const opening=!h.length;const tail=opening?'(이전 이야기에 이어서 장면을 연다.)':extra;const r=await call(g.system,[...h,...(tail?[{role:'user',content:tail}]:[])],t=>{m.c=t;paintMsg(m)},signal);m.c=r.text;e.sum='';if(r.cut)toast('답변이 길이 한도에서 끊겼어요.')}
+  catch(x){if(x.refused)m.c='';throw x}finally{if(!m.c.trim())e.msgs=e.msgs.filter(y=>y!==m);save(e)}});
+const send=()=>{const t=W.dir.trim();if(t){E.msgs.push({id:uid('m'),r:'me',c:t});W.dir='';$('#dir').value='';save(W);save(E)}reply()};
+const mine=()=>run('내 대사를 떠올리는 중',async signal=>{const g=gather(before(E),epText(E).length);const r=await call(g.system,[{role:'user',content:`<지금까지의 대화>\n${epText(E)}\n</지금까지의 대화>\n\n이번에는 역할을 바꿔, 사용자 캐릭터 "${me()}"가 다음에 할 행동과 대사를 1~3문장으로 쓴다. 대화와 같은 표기를 쓰고 그 내용만 출력한다.${wish()}`}],t=>{$('#dir').value=t},signal);W.dir=r.text.trim();$('#dir').value=W.dir;save(W)});
+async function summarize(list){await run('요약하는 중',async signal=>{let i=0;for(const e of list){busy.name=`요약하는 중 ${++i}/${list.length}`;acts();$('#sumAll').textContent=busy.name;
+  const r=await call('당신은 연재물의 기록 담당자다. 다음 화를 쓸 작가가 이 요약만 읽고도 이어 쓸 수 있게 정리한다.',[{role:'user',content:`작품: ${W.title}\n\n<${label(e)}>\n${epText(e).slice(0,70000)}\n</${label(e)}>\n\n400~700자로 요약한다. 일어난 일, 인물 관계와 감정의 변화, 새로 드러난 설정, 아직 풀리지 않은 복선, 마지막 장면의 장소와 상태를 빠뜨리지 않는다. 인물 이름과 고유명사는 원문 그대로 쓴다. 요약문만 출력한다.`}],null,signal);
+  e.sum=r.text.trim();save(e);renderEps()}})}
+const findChars=()=>{const g=eps();if(!g.some(e=>epText(e).trim())&&!W.world.trim())return toast('이전 화나 세계관을 먼저 넣어주세요.');toast('등장인물을 찾는 중이에요. 잠시 걸려요.',60000);
+  run('캐릭터를 찾는 중',async signal=>{const r=await call(gather(g).system,[{role:'user',content:`위 자료에 나온 주요 등장인물을 정리한다. 자료에 근거가 있는 내용만 쓰고, 말투는 실제 대사를 짧게 인용한다.\n\n다음 형식의 JSON 배열만 출력한다.\n[{"name":"이름","role":"역할","desc":"외모, 성격, 배경, 관계, 숨기는 것","voice":"말투 특징과 예시 대사"}]`}],null,signal);
+    let a=0,f=0;for(const x of parseJSON(r.text)){const nm=String(x.name||'').trim();if(!nm)continue;const c=W.chars.find(c=>c.name.trim()===nm);if(c){let t=0;for(const k of['role','desc','voice'])if(!c[k]&&x[k]){c[k]=String(x[k]);t=1}f+=t}else{W.chars.push({id:uid('c'),name:nm,role:String(x.role||''),desc:String(x.desc||''),voice:String(x.voice||'')});a++}}
+    save(W);renderChars();toast(`캐릭터 ${a}명을 추가하고 ${f}명의 빈칸을 채웠어요.`)}).then(()=>{if($('#toast').textContent.startsWith('등장인물을'))$('#toast').hidden=true})};
+
+/* ---------- 그리기 ---------- */
+function show(t){tab=t;$$('main').forEach(m=>m.classList.toggle('on',m.id==='v-'+t&&!!W));$$('header nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));if(W)render()}
+function render(){
+  const has=!!W;$('#top').hidden=!has;$('#empty').hidden=has;if(!has){$$('main').forEach(m=>m.classList.remove('on'));return}
+  $('#workSel').replaceChildren(...works().map(w=>new Option(w.title||'제목 없는 작품',w.id,false,w.id===W.id)));
+  if(tab==='write')renderWrite();if(tab==='bible')renderBible();if(tab==='eps')renderEps();if(tab==='ai')renderAI()}
+function renderWrite(){const l=eps();if(E&&!docs.has(E.id))E=null;E??=docs.get(W.cur)||l.at(-1)||null;
+  $('#rail').replaceChildren(...l.map(e=>el('button',{onclick(){pickEp(e)},ariaCurrent:String(e===E)},label(e),el('small',{textContent:e.kind==='chat'?`대화 ${e.msgs.length}개`:`${n(e.body.length)}자`}))),el('button',{textContent:W.mode==='chat'?'+ 새 대화':'+ 빈 화 추가',onclick:addEmpty}));
+  $('#epPick').replaceChildren(...l.map(e=>new Option(label(e),e.id,false,e===E)),new Option(W.mode==='chat'?'+ 새 대화':'+ 빈 화 추가','+'));
+  const chat=E?E.kind==='chat':W.mode==='chat';$('#body').hidden=chat;$('#log').hidden=!chat;
+  for(const i of['#epNo','#epTitle','#undo','#copy'])$(i).hidden=!E;
+  if(E){const a=document.activeElement;if(a!==$('#epNo'))$('#epNo').value=E.no??'';if(a!==$('#epTitle'))$('#epTitle').value=E.title;if(!chat&&$('#body').value!==E.body)$('#body').value=E.body}else $('#body').value='';
+  $('#body').disabled=!E;$('#undo').disabled=!!busy||!E||!undoMap.has(E.id);if(chat)renderLog();
+  if(document.activeElement!==$('#dir'))$('#dir').value=W.dir;$('#dir').placeholder=chat?`${me()}의 말과 행동. 행동은 *별표* 사이에 쓰세요.`:'이번에 일어날 일, 넣고 싶은 장면이나 대사. 비워두면 흐름에 맞춰 알아서 써요.';
+  $('#ideas').hidden=!ideas.length||chat;$('#ideas').replaceChildren(...ideas.map(x=>el('button',{onclick(){W.dir=x.title+': '+x.text;$('#dir').value=W.dir;ideas=[];save(W);$('#ideas').hidden=true}},el('b',{textContent:x.title}),x.text)));
+  meter();acts()}
+function target(){if(!E)return[];if(E.kind==='chat'||!E.body.trim())return before(E);return eps()}
+function meter(){const g=gather(target()),fl=g.full.reduce((a,x)=>a+x.full.length,0),sl=g.sums.reduce((a,x)=>a+x.e.sum.length,0),p=[['a',g.base],['b',g.ch],['c',fl],['d',sl]],tot=p.reduce((a,x)=>a+x[1],0)||1,C=48;let h='';for(const[k,v]of p)h+=`<i class="${k}"></i>`.repeat(v?Math.max(1,Math.round(v/tot*C)):0);$('#cells').innerHTML=h;
+  $('#meter').replaceChildren(el('span',{className:'k a',textContent:'설정 '+n(g.base)+'자'}),el('span',{className:'k b',textContent:'캐릭터 '+n(g.ch)+'자'}),el('span',{className:'k c',textContent:`전문 ${g.full.length}화 ${n(fl)}자`}),el('span',{className:'k d',textContent:`요약 ${g.sums.length}화 ${n(sl)}자`}),...(g.cut?[el('b',{textContent:`한도 때문에 ${g.cut}화를 줄였어요`})]:[]),el('button',{className:'txt',textContent:'AI가 읽을 내용 보기',onclick(){dialog([el('h3',{textContent:'AI가 읽을 내용'}),el('pre',{textContent:g.system})],[['닫기','',1]],true)}}))}
+function acts(){if(!W)return;const a=$('#acts'),B=(t,f,o={})=>el('button',{textContent:t,onclick:f,...o});
+  if(busy){a.replaceChildren(B('멈추기',()=>busy?.ctl.abort(),{className:'main'}),el('span',{textContent:busy.name+'…',role:'status'}));return}
+  $('#sumAll').textContent=(k=>k?`요약 없는 ${k}화 요약하기`:'모두 요약됨')(eps().filter(e=>!e.sum&&epText(e).trim()).length);
+  if(E?E.kind==='chat':W.mode==='chat'){a.replaceChildren(B('보내기',()=>{if(!E)addEmpty();send()},{className:'main'}),...(E?[B('내 대사 제안',mine)]:[]),el('span',{className:'dim',textContent:'비우고 보내면 AI가 이어가요.'}));return}
+  const len=el('select',{id:'len',ariaLabel:'분량',onchange(){W.len=+this.value;save(W)}},...[1000,2000,3000,5000,8000].map(v=>new Option(`약 ${n(v)}자 (원고지 ${v/200}매)`,v,false,v===+W.len)));
+  const has=E&&E.body.trim();a.replaceChildren(B(has||!E?'다음 화 쓰기':'이 화 쓰기',nextEp,{className:'main'}),...(has?[B('이어 쓰기',goOn),B('선택한 부분 고치기',fix)]:[]),B('전개 제안',suggest),len)}
+function fill(box,t){box.replaceChildren();for(const s of t.split(/(\*[^*\n]+\*)/))if(s)box.append(/^\*.+\*$/.test(s)?el('em',{textContent:s.slice(1,-1)}):s)}
+function paintMsg(m){const d=document.getElementById(m.id);if(!d)return;const L=$('#log'),end=L.scrollHeight-L.scrollTop-L.clientHeight<120;fill(d,m.c);if(end)L.scrollTop=L.scrollHeight}
+function renderLog(){const L=$('#log'),ms=E?.msgs||[];L.replaceChildren(...ms.map((m,i)=>{const box=el('div',{id:m.id});m.c?fill(box,m.c):box.textContent='…';const last=i===ms.length-1;
+  return el('div',{className:'msg'+(m.r==='me'?' me':'')},el('b',{textContent:m.r==='me'?me():asName()}),box,...(busy?[]:[el('nav',{},...(last&&m.r==='ai'?[el('button',{textContent:'다시 쓰기',onclick(){mark(E);ms.pop();reply()}})]:[]),el('button',{textContent:'고치기',async onclick(){const t=el('textarea',{rows:9,value:m.c,ariaLabel:'메시지'});if(await dialog([el('h3',{textContent:'메시지 고치기'}),t],[['취소',''],['고치기','ok',1]])==='ok'){mark(E);m.c=t.value;save(E);render()}}}),el('button',{textContent:'여기부터 지우기',onclick(){mark(E);E.msgs=ms.slice(0,i);save(E);render()}}))]))}),...(ms.length?[]:[el('p',{className:'dim',textContent:W.chars.length?'먼저 말을 걸거나, 칸을 비우고 보내서 AI가 장면을 열게 하세요.':'설정 탭에서 캐릭터를 먼저 만들면 말투와 성격이 살아나요.'})]));L.scrollTop=L.scrollHeight}
+function pickEp(e){E=e;W.cur=e.id;save(W);renderWrite();if(e.kind!=='chat')$('#body').scrollTop=0}
+function addEmpty(){const e=newEp();if(e.kind==='chat'&&W.first.trim()){e.msgs.push({id:uid('m'),r:'ai',c:W.first.trim()});save(e)}pickEp(e)}
+const F={title:'title',genre:'genre',world:'world',plot:'plot',style:'style',meName:'meName',me:'me',first:'first'};
+function renderBible(){for(const k in F){const i=$('#f-'+k);if(document.activeElement!==i)i.value=W[k]||''}
+  $('#modes').replaceChildren(...Object.entries(MODES).map(([k,v])=>el('button',{textContent:v[0],ariaPressed:String(W.mode===k),onclick(){W.mode=k;save(W);renderBible()}})));$('#modeNote').textContent=MODES[W.mode][1];$('#chatSet').hidden=W.mode!=='chat';
+  $('#f-as').replaceChildren(new Option('모든 등장인물과 상황','' ),...W.chars.filter(c=>c.name).map(c=>new Option(c.name,c.id,false,c.id===W.as)));renderChars()}
+function renderChars(){$('#chars').replaceChildren(...W.chars.map(c=>{const f=(t,k,p,o={})=>el(t,{id:c.id+k,value:c[k]||'',placeholder:p,ariaLabel:p,oninput(){c[k]=this.value;save(W)},...o});
+  return el('div',{className:'char'},f('input','name','이름'),f('input','role','역할 (예: 주인공)'),el('button',{textContent:'삭제',async onclick(){if(!(c.name||c.desc)||await ask(`${c.name||'이 캐릭터'}를 삭제할까요?`,'삭제')){W.chars=W.chars.filter(x=>x!==c);if(W.as===c.id)W.as='';save(W);renderBible()}}}),f('textarea','desc','외모, 성격, 배경, 다른 인물과의 관계, 숨기는 것',{rows:4}),f('textarea','voice','말투와 예시 대사',{rows:3}))}),...(W.chars.length?[]:[el('p',{className:'dim',textContent:'아직 캐릭터가 없어요. 직접 추가하거나, 이전 화를 넣고 AI에게 찾게 하세요.'})]))}
+function renderEps(){const l=eps();$('#epsTitle').textContent=`화 목록 ${l.length}화, ${n(l.reduce((a,e)=>a+epText(e).length,0))}자`;if(document.activeElement!==$('#f-recent'))$('#f-recent').value=W.recent;$('#sumAll').disabled=!!busy||!l.some(e=>!e.sum&&epText(e).trim());
+  const swap=(i,j)=>{if(!l[j])return;[l[i].ord,l[j].ord]=[l[j].ord,l[i].ord];save(l[i]);save(l[j]);renderEps()};
+  const open=new Set($$('#epList details[open]').map(d=>d.dataset.id));
+  $('#epList').replaceChildren(...l.map((e,i)=>el('div',{className:'ep'},el('button',{className:'nm',onclick(){pickEp(e);show('write')}},label(e),el('small',{textContent:`${n(epText(e).length)}자, 원고지 약 ${n(Math.ceil(epText(e).length/200))}매`})),
+    el('select',{ariaLabel:label(e)+' 읽는 방법',onchange(){e.use=this.value;save(e)}},...[['auto','자동'],['full','항상 전문'],['sum','항상 요약'],['skip','읽지 않기']].map(([v,t])=>new Option(t,v,false,v===e.use))),
+    el('div',{className:'row mv',style:'flex-wrap:nowrap'},el('button',{textContent:'↑',ariaLabel:'위로',disabled:!i,onclick:()=>swap(i,i-1)}),el('button',{textContent:'↓',ariaLabel:'아래로',disabled:i===l.length-1,onclick:()=>swap(i,i+1)}),el('button',{textContent:'삭제',disabled:!!busy,async onclick(){if(await ask(`${label(e)}를 삭제할까요? 되돌릴 수 없어요.`,'삭제')){drop(e.id);if(E===e)E=null;renderEps();acts()}}})),
+    (()=>{const d=el('details',{open:open.has(e.id)},el('summary',{textContent:e.sum?'요약 보기':'요약 없음'}),el('textarea',{id:'s-'+e.id,rows:5,value:e.sum,ariaLabel:label(e)+' 요약',placeholder:'직접 쓰거나 위의 버튼으로 만드세요.',oninput(){e.sum=this.value;save(e)}}));d.dataset.id=e.id;return d})())),...(l.length?[]:[el('p',{className:'dim',textContent:'아직 원고가 없어요.'})]))}
+function renderAI(){$('#hostBox').hidden=!hosted;$('#apiBox').hidden=hosted;if(hosted){$('#tier').value=conf.tier||'default';return}
+  const c=pc();$('#prov').replaceChildren(...Object.entries(PROV).map(([k,v])=>new Option(v.name,k,false,k===c.id)));$('#model').value=c.model;$('#models').replaceChildren(...(PROV[c.id].got||c.list).map(m=>new Option(m,m)));$('#apiKey').value=c.key;$('#apiKey').placeholder=c.id==='custom'?'필요 없으면 비워두세요':'';$('#base').value=c.base;$('#baseBox').hidden=c.id!=='custom';$('#keyLink').hidden=!c.link;$('#keyLink').href=c.link||'#';$('#keep').checked=!!conf.keep;$('#max').value=conf.max;$('#budget').value=conf.budget}
+
+/* ---------- 원고 가져오기 ---------- */
+const HEAD=/^[\s#<\[【*=\-~]*(?:(?:제\s*)?(\d{1,4})\s*(?:화|장|회|편|부)(?![가-힣])|(?:chapter|episode|ep)\.?\s*(\d{1,4})\b|(프롤로그|에필로그|외전(?:\s*\d+)?))[\s>\]】*=\-~.:]*(.*)$/i;
+function cutUp(t,name,split){t=t.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,'');const out=[];let cur=null;const fromName=()=>{const m=name.match(HEAD)||name.match(/(\d{1,4})\s*(?:화|회|장)/);return{no:m&&(m[1]||m[2])?+(m[1]||m[2]):null,title:m&&(m[1]||m[2])?(m[4]||'').trim():name,b:[]}};
+  for(const line of t.split('\n')){const m=split&&line.trim().length<=50&&!/[.!?"”]$/.test(line.trim())&&line.match(HEAD);if(m){cur={no:m[1]||m[2]?+(m[1]||m[2]):null,title:[m[3],m[4]].filter(Boolean).join(' ').replace(/[\s>\]】*=\-~]+$/,'').trim(),b:[]};out.push(cur)}else{if(!cur){if(!line.trim())continue;cur=fromName();out.push(cur)}cur.b.push(line)}}
+  return out.map(x=>({no:x.no,title:x.title,body:x.b.join('\n').trim()})).filter(x=>x.body)}
+function addText(t,name){const parts=cutUp(t,name,$('#split').checked);for(const p of parts)newEp({kind:'text',title:p.title,body:p.body,...(p.no!=null?{no:p.no}:/프롤로그|에필로그|외전/.test(p.title)?{no:null}:{})});return parts.length}
+async function readFile(f){const buf=await f.arrayBuffer();if(/\.docx$/i.test(f.name)){if(!window.mammoth)await new Promise((ok,no)=>document.head.append(el('script',{src:'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',onload:ok,onerror:()=>no(new Err('Word 파일을 읽는 도구를 불러오지 못했어요. 인터넷을 확인하세요.'))})));return(await mammoth.extractRawText({arrayBuffer:buf})).value.replace(/\n\n/g,'\n')}
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{return new TextDecoder(new Uint8Array(buf)[0]===0xFF?'utf-16le':'euc-kr').decode(buf)}}
+async function addFiles(fs){let k=0,bad=[];for(const f of[...fs].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}))){if(!/\.(txt|md|docx)$/i.test(f.name)){bad.push(f.name);continue}try{k+=addText(await readFile(f),f.name.replace(/\.\w+$/,''))}catch(e){bad.push(f.name)}}E=null;W.cur='';save(W);renderEps();acts();toast((k?`${k}화를 가져왔어요. `:'')+(bad.length?`읽지 못한 파일: ${bad.join(', ')}. txt, md, docx만 돼요.`:''),7000)}
+
+/* ---------- 작품 관리 ---------- */
+function openWork(w){W=w;E=null;ideas=[];w.at=Date.now();save(w);show(tab)}
+async function createWork(){let mode='novel';const t=el('input',{id:'nw-title',placeholder:'작품 이름',ariaLabel:'작품 이름'}),s=el('select',{ariaLabel:'종류'},...Object.entries(MODES).map(([k,v])=>new Option(v[0],k)));
+  if(await dialog([el('h3',{textContent:'새 작품'}),t,s],[['취소',''],['만들기','ok',1]])!=='ok')return;tab='bible';openWork(newWork(t.value.trim()||'새 작품',s.value))}
+const pack=w=>JSON.stringify({app:'next-episode',v:1,docs:[w,...eps(w)]},null,1);
+async function restore(f){try{const j=JSON.parse(await f.text());if(j.app!=='next-episode'||!Array.isArray(j.docs))throw 0;const w0=j.docs.find(d=>d.t==='w');if(!w0)throw 0;const w={...newWork('','novel'),...w0,id:uid('w'),cur:''};if(docs.has(w0.id))w.title+=' (불러옴)';w.chars=(w.chars||[]).map(c=>({name:'',role:'',desc:'',voice:'',...c}));save(w);
+    for(const e of j.docs.filter(d=>d.t==='e')){save({no:null,title:'',kind:'text',body:'',msgs:[],sum:'',use:'auto',ord:1,...e,id:uid('e'),wid:w.id})}tab='write';openWork(w);toast('백업을 불러왔어요.')}catch{toast('이 페이지에서 만든 백업 파일이 아니에요.')}}
+function makeSample(){const w=newWork('안개역 분실물 센터 (예시)','novel');Object.assign(w,{genre:'현대 판타지, 잔잔한 미스터리',world:'안개역은 지도에 없는 종착역이다. 막차에서 잠든 사람만 가끔 내린다.\n분실물 센터에는 물건이 아니라 사람들이 잃어버린 것이 들어온다. 목소리, 약속, 이름 같은 것들이다.\n맡겨진 것은 주인이 스스로 무엇을 잃었는지 말해야 돌려줄 수 있다.\n보관 기한은 백 일. 기한이 지나면 안개가 된다.',plot:'도하는 자신도 무언가를 잃고 이 역에 내렸다는 사실을 아직 모른다.\n선반 맨 위의 잠긴 상자가 도하의 것이다. 급하게 밝히지 말 것.',style:'3인칭 과거형. 문장은 짧고 담담하게. 대화는 큰따옴표. 감정을 직접 설명하지 않는다.',
+  chars:[{id:uid('c'),name:'윤도하',role:'주인공, 신입 직원',desc:'스물여섯. 꼼꼼하고 질문이 많다. 일주일 전 막차에서 잠들었다가 안개역에 내렸고, 갈 곳이 없어 센터에서 일한다. 집 주소가 기억나지 않지만 피곤해서 그렇다고 생각한다.',voice:'공손한 존댓말. "그건 규정에 있는 건가요?"'},{id:uid('c'),name:'백 계장',role:'분실물 센터 책임자',desc:'나이를 알 수 없다. 늘 식은 보리차를 마신다. 도하의 상자를 알고 있지만 말하지 않는다.',voice:'느긋한 반말. 대답 대신 되묻는다. "자네는 어떻게 생각하는데?"'}],len:2000,dir:'한 아이가 센터에 찾아온다. 잃어버린 것이 무엇인지 끝까지 말하지 않는다.'});
+  W=w;save(w);newEp({title:'막차',body:'선반의 유리병이 울었다.\n\n도하는 장부에서 고개를 들었다. 셋째 줄 왼쪽에서 두 번째. 어제 들어온 병이었다. 안에는 아무것도 없는데 귀를 가까이 대면 누군가 콧노래를 부르고 있었다.\n\n"계장님, 이것도 접수합니까?"\n\n"뭐로 보이는데?"\n\n백 계장은 돌아보지 않았다. 식은 보리차를 마시며 창밖의 선로를 보고 있었다. 안개가 플랫폼 끝까지 올라와 있었다.\n\n"노래요. 아니, 노래를 부르던 습관 같은 거요."\n\n"그럼 그렇게 적어."\n\n도하는 적었다. 습득물, 콧노래. 습득 장소, 막차 네 번째 칸. 보관 기한 백 일.\n\n펜을 내려놓았을 때 플랫폼 쪽에서 발소리가 들렸다. 오늘은 내릴 사람이 없다고 했는데.'});
+  newEp({title:'콧노래의 주인',body:'문을 연 사람은 우산을 든 여자였다. 비는 오지 않았다.\n\n"여기가 분실물 센터라고 들었는데요."\n\n"네. 무엇을 잃어버리셨습니까?"\n\n여자는 입을 열었다가 닫았다. 도하는 규정집에서 본 문장을 떠올렸다. 주인이 스스로 말해야 한다. 먼저 알려주어서는 안 된다.\n\n선반에서 유리병이 울었다. 여자가 그쪽을 보았다.\n\n"설거지할 때요." 여자가 천천히 말했다. "언제부턴가 집이 너무 조용해서."\n\n도하는 병을 내려 여자 앞에 놓았다. 뚜껑이 열렸고, 아무 일도 일어나지 않았다. 여자는 고개를 숙여 인사하고 나갔다. 멀어지는 발소리에 콧노래가 섞여 있었다.\n\n"잘했네." 백 계장이 말했다.\n\n도하는 빈자리를 닦다가 선반 맨 위를 보았다. 자물쇠가 채워진 나무 상자. 장부에는 없는 물건이었다.\n\n"계장님, 저건 누구 겁니까?"\n\n백 계장은 보리차를 한 모금 마셨다.\n\n"아직 찾으러 온 사람이 없어."'});
+  tab='write';openWork(w)}
+
+/* ---------- 이벤트 ---------- */
+$('#sheet').innerHTML=[...'설정과 이전화를 읽고 다음화를 이어씁니다'].concat(Array(24).fill('')).slice(0,24).map((c,i)=>`<i class="${i>=12&&i<=14?'next':''}" aria-hidden="true">${c}</i>`).join('');
+$$('header nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+$('#workSel').onchange=e=>{if(busy){toast('쓰는 중에는 작품을 바꿀 수 없어요.');return render()}openWork(docs.get(e.target.value))};
+$('#newWork').onclick=()=>busy?toast('쓰기가 끝난 뒤에 만들어주세요.'):createWork();$('#firstWork').onclick=createWork;$('#sample').onclick=makeSample;
+$('#restore').onclick=$('#restore0').onclick=()=>busy?0:$('#restoreFile').click();$('#restoreFile').onchange=e=>{if(e.target.files[0])restore(e.target.files[0]);e.target.value=''};
+$('#epPick').onchange=e=>e.target.value==='+'?addEmpty():pickEp(docs.get(e.target.value));
+$('#epNo').oninput=e=>{E.no=e.target.value===''?null:+e.target.value;save(E)};$('#epTitle').oninput=e=>{E.title=e.target.value;save(E)};
+for(const i of['#epNo','#epTitle'])$(i).onchange=renderWrite;
+$('#body').oninput=e=>{E.body=e.target.value;save(E)};$('#body').onchange=renderWrite;
+$('#dir').oninput=e=>{W.dir=e.target.value;save(W)};
+$('#dir').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!busy&&(e.ctrlKey||e.metaKey||(E?.kind==='chat'&&!e.shiftKey&&matchMedia('(pointer:fine)').matches))){e.preventDefault();$('#acts .main')?.click()}};
+$('#undo').onclick=()=>{const u=undoMap.get(E.id);mark(E);Object.assign(E,{body:u.body,title:u.title,msgs:JSON.parse(u.msgs)});save(E);render();toast('되돌렸어요. 한 번 더 누르면 다시 적용돼요.')};
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(epText(E));toast('복사했어요.',2000)}catch{toast('복사하지 못했어요. 글을 직접 선택해 복사하세요.')}};
+for(const k in F)$('#f-'+k).oninput=e=>{W[k]=e.target.value;save(W)};
+$('#f-title').onchange=render;$('#f-as').onchange=e=>{W.as=e.target.value;save(W)};$('#f-recent').onchange=e=>{W.recent=Math.max(1,+e.target.value||3);save(W)};
+$('#addChar').onclick=()=>{const c={id:uid('c'),name:'',role:'',desc:'',voice:''};W.chars.push(c);save(W);renderChars();document.getElementById(c.id+'name').focus()};$('#findChars').onclick=findChars;
+$('#saveTxt').onclick=()=>saveFile(W.title+'.txt','\uFEFF'+eps().map(e=>label(e)+'\n\n'+epText(e)).join('\n\n\n'),'text/plain;charset=utf-8');
+$('#backup').onclick=()=>saveFile(W.title+' 백업.json',pack(W),'application/json');
+$('#delWork').onclick=async()=>{if(busy)return;if(await ask(`‘${W.title}’와 원고 ${eps().length}화를 모두 삭제할까요? 되돌릴 수 없어요.`,'삭제')){for(const e of eps())drop(e.id);drop(W.id);W=null;E=null;const w=works()[0];w?openWork(w):welcome()}};
+$('#pick').onclick=()=>$('#files').click();$('#files').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+const D=$('#drop');D.ondragover=e=>{e.preventDefault();D.classList.add('over')};D.ondragleave=()=>D.classList.remove('over');D.ondrop=e=>{e.preventDefault();D.classList.remove('over');if(e.dataTransfer.files.length)addFiles(e.dataTransfer.files)};
+$('#addPaste').onclick=()=>{const t=$('#paste').value;if(!t.trim())return toast('붙여넣은 글이 없어요.');const k=addText(t,'');$('#paste').value='';E=null;W.cur='';save(W);renderEps();acts();toast(`${k}화를 추가했어요.`)};
+$('#sumAll').onclick=()=>summarize(eps().filter(e=>!e.sum&&epText(e).trim()));
+$('#tier').onchange=e=>{conf.tier=e.target.value;ls.set('ne-conf',conf)};
+const setP=o=>{conf.p[conf.prov]={...conf.p[conf.prov],...o};ls.set('ne-conf',conf)};
+const setKeys=()=>{ls.set('ne-keys',keys,sessionSafe());conf.keep?ls.set('ne-keys',keys):ls.del('ne-keys')};
+$('#prov').onchange=e=>{conf.prov=e.target.value;ls.set('ne-conf',conf);$('#testMsg').textContent='';renderAI()};
+$('#model').oninput=e=>setP({model:e.target.value.trim()});$('#base').oninput=e=>setP({base:e.target.value.trim()});
+$('#apiKey').oninput=e=>{keys[conf.prov]=e.target.value.trim();setKeys()};$('#keep').onchange=e=>{conf.keep=e.target.checked;ls.set('ne-conf',conf);setKeys()};
+$('#max').onchange=e=>{conf.max=+e.target.value||32000;ls.set('ne-conf',conf)};$('#budget').onchange=e=>{conf.budget=Math.max(10000,+e.target.value||200000);ls.set('ne-conf',conf)};
+$('#test').onclick=async()=>{const c=pc(),m=$('#testMsg');if(!c.key&&c.id!=='custom')return m.textContent='API 키를 넣어주세요.';m.textContent='확인하는 중…';$('#test').disabled=true;
+  try{const h=heads(c);delete h['content-type'];if(c.id==='openrouter')await http(c.base+'/key',{headers:h});const j=await(await http(c.base+'/models'+(c.id==='claude'?'?limit=100':c.id==='gemini'?'?pageSize=200':''),{headers:h})).json();
+    const l=c.id==='gemini'?(j.models||[]).filter(x=>x.supportedGenerationMethods?.includes('generateContent')).map(x=>x.name.replace('models/','')):(j.data||[]).map(x=>x.id);PROV[c.id].got=l;$('#models').replaceChildren(...l.map(x=>new Option(x,x)));m.textContent=`연결됐어요. 모델 ${l.length}개를 불러왔어요.`+(c.model&&!l.includes(c.model)?' 지금 모델 이름은 목록에 없으니 다시 골라주세요.':!c.model?' 모델 칸에서 하나를 골라주세요.':'')}
+  catch(e){m.textContent=e.message||'연결하지 못했어요.'}finally{$('#test').disabled=false}};
+
+/* ---------- 시작 ---------- */
+function welcome(){W=null;render();$('#emptyMsg').textContent='세계관과 캐릭터, 지금까지 쓴 원고를 넣으세요. 소설과 시나리오는 다음 화를 쓰고, 챗봇은 캐릭터와의 대화를 이어가요.';$('#emptyBtns').hidden=false}
+async function start(hot={}){
+  try{store=await openStore();for(const d of await store.all())if(d&&d.id)docs.set(d.id,d)}
+  catch(e){store=null;toast('저장 공간을 열지 못했어요. 이 창을 닫으면 원고가 사라지니 꼭 백업하세요.',12000)}
+  for(const d of hot.dirty||[])save(d);
+  tab=hot.tab||'write';const w=docs.get(hot.w)||works()[0];if(w){W=w;E=docs.get(hot.e)||null;show(tab);$('#saved').textContent=store?'저장됨':'저장 안 됨'}else welcome()}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({tab,w:W?.id,e:E?.id,dirty:[...dirty.keys()].map(i=>docs.get(i)).filter(Boolean)}));
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+</body>
+</html>
