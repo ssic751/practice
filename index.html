@@ -139,7 +139,8 @@ main{flex:1;min-height:0;display:none}main.on{display:block}
   <label>세계관·설정<small>정리되지 않은 메모를 통째로 붙여넣어도 괜찮아요.</small><textarea id="f-world" rows="9"></textarea></label>
   <label>앞으로의 전개<small>결말, 복선, 예정된 사건. AI가 방향만 참고하고 한 번에 다 풀지 않아요.</small><textarea id="f-plot" rows="5"></textarea></label>
   <label>문체와 규칙<small>비워두면 이전 화의 문체를 그대로 따라가요.</small><textarea id="f-style" rows="4" placeholder="예: 1인칭 과거형. 문장은 짧게. 대화는 큰따옴표. 욕설 금지."></textarea></label>
-  <div class="row" style="justify-content:space-between;margin-top:14px"><h2>캐릭터</h2><div class="row"><button id="findChars">이전 화에서 찾아 채우기</button><button class="main" id="addChar">캐릭터 추가</button></div></div>
+  <div class="row" style="justify-content:space-between;margin-top:14px"><h2>캐릭터</h2><div class="row"><button id="charDoc">문서에서 가져오기</button><input type="file" id="charFiles" multiple accept=".pdf,.txt,.md,.docx,application/pdf,text/plain" hidden><button id="findChars">이전 화에서 찾아 채우기</button><button class="main" id="addChar">캐릭터 추가</button></div></div>
+  <p class="dim">문서는 pdf, txt, md, docx를 올릴 수 있어요. 파일 하나가 캐릭터 칸 하나로 들어가고, 내용은 그대로 옮겨져요.</p>
   <div id="chars" class="stackv"></div>
   <div class="row" style="margin-top:20px"><button id="saveTxt">원고 텍스트로 저장</button><button id="backup">작품 백업</button><button id="restore">백업 불러오기</button><button class="txt" id="delWork">작품 삭제</button></div>
 </div></div></main>
@@ -157,8 +158,8 @@ main{flex:1;min-height:0;display:none}main.on{display:block}
 <main id="v-eps"><div class="view"><div class="stackv">
   <h2>이전 화 가져오기</h2>
   <div id="drop">
-    <div class="row"><button class="main" id="pick">파일 고르기</button><span class="dim">txt, md, docx. 여러 개를 한 번에 끌어다 놓아도 돼요.</span></div>
-    <input type="file" id="files" multiple accept=".txt,.md,.docx,text/plain" hidden>
+    <div class="row"><button class="main" id="pick">파일 고르기</button><span class="dim">pdf, txt, md, docx. 여러 개를 한 번에 끌어다 놓아도 돼요.</span></div>
+    <input type="file" id="files" multiple accept=".pdf,.txt,.md,.docx,application/pdf,text/plain" hidden>
     <textarea id="paste" rows="5" aria-label="원고 붙여넣기" placeholder="또는 여기에 원고나 이전 대화 기록을 붙여넣으세요."></textarea>
     <div class="row" style="justify-content:space-between"><label class="chk"><input type="checkbox" id="split" checked>‘1화’, ‘제2장’ 같은 제목에서 화를 나누기</label><button id="addPaste">붙여넣은 글 추가</button></div>
   </div>
@@ -422,9 +423,48 @@ function cutUp(t,name,split){t=t.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,'');co
   for(const line of t.split('\n')){const m=split&&line.trim().length<=50&&!/[.!?"”]$/.test(line.trim())&&line.match(HEAD);if(m){cur={no:m[1]||m[2]?+(m[1]||m[2]):null,title:[m[3],m[4]].filter(Boolean).join(' ').replace(/[\s>\]】*=\-~]+$/,'').trim(),b:[]};out.push(cur)}else{if(!cur){if(!line.trim())continue;cur=fromName();out.push(cur)}cur.b.push(line)}}
   return out.map(x=>({no:x.no,title:x.title,body:x.b.join('\n').trim()})).filter(x=>x.body)}
 function addText(t,name){const parts=cutUp(t,name,$('#split').checked);for(const p of parts)newEp({kind:'text',title:p.title,body:p.body,...(p.no!=null?{no:p.no}:/프롤로그|에필로그|외전/.test(p.title)?{no:null}:{})});return parts.length}
-async function readFile(f){const buf=await f.arrayBuffer();if(/\.docx$/i.test(f.name)){if(!window.mammoth)await new Promise((ok,no)=>document.head.append(el('script',{src:'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',onload:ok,onerror:()=>no(new Err('Word 파일을 읽는 도구를 불러오지 못했어요. 인터넷을 확인하세요.'))})));return(await mammoth.extractRawText({arrayBuffer:buf})).value.replace(/\n\n/g,'\n')}
+/* PDF는 줄이 화면 폭에서 잘려 있어, 꽉 찬 줄은 다음 줄과 이어 붙인다 */
+function joinLines(pages){
+  const all=pages.flat(),ends=all.map(l=>l.end).sort((a,b)=>a-b),right=ends[Math.floor(ends.length*.9)]||0;
+  const keeps=all.filter(l=>l.end>=right-l.size*2&&/\s$/.test(l.text)).length>2;
+  let out='',prev=null;
+  for(const lines of pages){let first=true;
+    for(const l of lines){const t=l.text.trim();if(!t)continue;
+      if(prev){const full=prev.end>=right-prev.size*2,gap=!first&&prev.y-l.y>prev.size*2.4;
+        const head=HEAD.test(t)&&t.length<=50,talk=/^["“]/.test(t)&&/[.!?…"”]\s*$/.test(prev.text);
+        out+=gap?'\n\n':!full||head||talk||HEAD.test(prev.text.trim())&&prev.text.trim().length<=50?'\n':/\s$/.test(prev.text)||!keeps?' ':''}
+      out+=t;prev=l;first=false}}
+  return out}
+async function readPdf(buf){
+  const root='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';let lib;
+  try{lib=await import(root+'legacy/build/pdf.min.mjs')}catch{throw new Err('PDF를 읽는 도구를 불러오지 못했어요. 인터넷을 확인하세요.')}
+  lib.GlobalWorkerOptions.workerSrc=root+'legacy/build/pdf.worker.min.mjs';
+  let doc;try{doc=await lib.getDocument({data:new Uint8Array(buf),cMapUrl:root+'cmaps/',cMapPacked:true,standardFontDataUrl:root+'standard_fonts/',isEvalSupported:false}).promise}
+  catch(e){throw new Err(e.name==='PasswordException'?'암호가 걸린 PDF는 읽을 수 없어요.':'PDF를 열지 못했어요. 파일이 손상됐는지 확인하세요.')}
+  const pages=[];
+  for(let i=1;i<=doc.numPages;i++){const lines=[];let l=null;
+    for(const it of(await(await doc.getPage(i)).getTextContent()).items){if(!it.str)continue;
+      const x=it.transform[4],y=it.transform[5],size=it.height||(l&&l.size)||10;
+      if(!l||Math.abs(l.y-y)>size*.5){if(!it.str.trim())continue;l={text:'',y,size,end:x};lines.push(l)}
+      else if(it.str.trim()&&x-l.end>size*.2&&!/\s$/.test(l.text))l.text+=' ';
+      l.text+=it.str;if(it.str.trim())l.end=x+it.width}
+    const num=t=>/^\s*[-–—]?\s*\d{1,4}(\s*\/\s*\d{1,4})?\s*[-–—]?\s*$/.test(t);
+    if(lines.length&&num(lines.at(-1).text))lines.pop();if(lines.length&&num(lines[0].text))lines.shift();
+    pages.push(lines)}
+  const text=joinLines(pages);
+  if(!text.trim())throw new Err('글자가 없는 PDF예요. 스캔하거나 사진으로 만든 PDF는 읽을 수 없어요.');
+  return text}
+async function readFile(f){const buf=await f.arrayBuffer();if(/\.pdf$/i.test(f.name))return readPdf(buf);if(/\.docx$/i.test(f.name)){if(!window.mammoth)await new Promise((ok,no)=>document.head.append(el('script',{src:'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',onload:ok,onerror:()=>no(new Err('Word 파일을 읽는 도구를 불러오지 못했어요. 인터넷을 확인하세요.'))})));return(await mammoth.extractRawText({arrayBuffer:buf})).value.replace(/\n\n/g,'\n')}
   try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{return new TextDecoder(new Uint8Array(buf)[0]===0xFF?'utf-16le':'euc-kr').decode(buf)}}
-async function addFiles(fs){let k=0,bad=[];for(const f of[...fs].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}))){if(!/\.(txt|md|docx)$/i.test(f.name)){bad.push(f.name);continue}try{k+=addText(await readFile(f),f.name.replace(/\.\w+$/,''))}catch(e){bad.push(f.name)}}E=null;W.cur='';save(W);renderEps();acts();toast((k?`${k}화를 가져왔어요. `:'')+(bad.length?`읽지 못한 파일: ${bad.join(', ')}. txt, md, docx만 돼요.`:''),7000)}
+async function addFiles(fs){let k=0,bad=[],why='';toast('파일을 읽는 중이에요.',60000);for(const f of[...fs].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}))){if(!/\.(pdf|txt|md|docx)$/i.test(f.name)){bad.push(f.name);continue}try{k+=addText(await readFile(f),f.name.replace(/\.\w+$/,''))}catch(e){bad.push(f.name);if(e instanceof Err)why=e.message}}E=null;W.cur='';save(W);renderEps();acts();toast((k?`${k}화를 가져왔어요. `:'')+(bad.length?`읽지 못한 파일: ${bad.join(', ')}. ${why||'pdf, txt, md, docx만 돼요.'}`:''),7000)}
+
+async function addCharFiles(fs){const w=W;let k=0,bad=[],why='';toast('파일을 읽는 중이에요.',60000);
+  for(const f of fs){if(!/\.(pdf|txt|md|docx)$/i.test(f.name)){bad.push(f.name);continue}
+    try{const t=(await readFile(f)).replace(/\r\n?/g,'\n').replace(/^\uFEFF/,'').trim();if(!t){bad.push(f.name);continue}
+      w.chars.push({id:uid('c'),name:f.name.replace(/\.\w+$/,''),role:'',desc:t,voice:''});k++}
+    catch(e){bad.push(f.name);if(e instanceof Err)why=e.message}}
+  save(w);if(W===w)renderBible();toast((k?`캐릭터 문서 ${k}개를 가져왔어요. `:'')+(bad.length?`읽지 못한 파일: ${bad.join(', ')}. ${why||'pdf, txt, md, docx만 돼요.'}`:''),7000)}
+$('#charDoc').onclick=()=>$('#charFiles').click();$('#charFiles').onchange=e=>{addCharFiles([...e.target.files]);e.target.value=''};
 
 /* ---------- 작품 관리 ---------- */
 function openWork(w){W=w;E=null;ideas=[];w.at=Date.now();save(w);show(tab)}
